@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Stride",
+    "slug": "stride-fitness",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "plugins": [
+      "expo-font"
+    ]
+  }
+}
