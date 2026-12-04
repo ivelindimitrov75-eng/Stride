@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -87,7 +88,7 @@ function AuthField({
   );
 }
 
-export default function AuthScreen() {
+export default function AuthScreen({ configurationMessage = '', onAuthenticate }) {
   const [mode, setMode] = useState('login');
   const [values, setValues] = useState({
     fullName: '',
@@ -101,6 +102,8 @@ export default function AuthScreen() {
   const [focusedField, setFocusedField] = useState('');
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const [isConfirmationVisible, setIsConfirmationVisible] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [statusType, setStatusType] = useState(configurationMessage ? 'error' : 'info');
 
   const nameInput = useRef(null);
   const emailInput = useRef(null);
@@ -125,6 +128,7 @@ export default function AuthScreen() {
     setValues((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
     setStatusMessage('');
+    setStatusType('info');
   };
 
   const switchMode = (nextMode) => {
@@ -135,12 +139,17 @@ export default function AuthScreen() {
     void Haptics.selectionAsync();
     setMode(nextMode);
     setErrors({});
-    setStatusMessage('');
+    setStatusMessage(configurationMessage);
+    setStatusType(configurationMessage ? 'error' : 'info');
     setFocusedField('');
     setValues((current) => ({ ...current, password: '', confirmPassword: '' }));
   };
 
-  const submitForm = () => {
+  const submitForm = async () => {
+    if (isSubmitting) {
+      return;
+    }
+
     Keyboard.dismiss();
     setFocusedField('');
     const nextErrors = validateAuthForm(mode, values);
@@ -149,11 +158,23 @@ export default function AuthScreen() {
     if (Object.keys(nextErrors).length > 0) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       setStatusMessage('Check the highlighted fields and try again.');
+      setStatusType('error');
       return;
     }
 
     void Haptics.selectionAsync();
-    setStatusMessage('Your details are valid. Supabase sign-in will be connected in the next step.');
+    setIsSubmitting(true);
+
+    try {
+      const message = await onAuthenticate(mode, values);
+      setStatusMessage(message);
+      setStatusType(message ? 'success' : 'info');
+    } catch (error) {
+      setStatusMessage(error.message || 'Could not complete authentication. Please try again.');
+      setStatusType('error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const renderPasswordAction = (isVisible, onPress, label) => (
@@ -360,35 +381,47 @@ export default function AuthScreen() {
 
             <Pressable
               accessibilityRole="button"
-              onPress={submitForm}
-              style={({ pressed }) => [styles.submitButton, pressed && styles.submitButtonPressed]}
+              accessibilityState={{ busy: isSubmitting, disabled: isSubmitting }}
+              disabled={isSubmitting}
+              onPress={() => void submitForm()}
+              style={({ pressed }) => [
+                styles.submitButton,
+                pressed && !isSubmitting && styles.submitButtonPressed,
+                isSubmitting && styles.submitButtonDisabled,
+              ]}
             >
-              <Text style={styles.submitButtonText}>
-                {isRegistering ? 'Create account' : 'Log in'}
-              </Text>
-              <Ionicons name="arrow-forward" size={19} color={theme.background} />
+              {isSubmitting ? (
+                <ActivityIndicator color={theme.background} />
+              ) : (
+                <>
+                  <Text style={styles.submitButtonText}>
+                    {isRegistering ? 'Create account' : 'Log in'}
+                  </Text>
+                  <Ionicons name="arrow-forward" size={19} color={theme.background} />
+                </>
+              )}
             </Pressable>
 
-            {statusMessage ? (
+            {configurationMessage || statusMessage ? (
               <View
                 accessibilityLiveRegion="polite"
                 style={[
                   styles.statusMessage,
-                  Object.keys(errors).length > 0 && styles.statusMessageError,
+                  statusType === 'error' && styles.statusMessageError,
                 ]}
               >
                 <Ionicons
-                  name={Object.keys(errors).length > 0 ? 'alert-circle-outline' : 'information-circle-outline'}
+                  name={statusType === 'error' ? 'alert-circle-outline' : 'information-circle-outline'}
                   size={17}
-                  color={Object.keys(errors).length > 0 ? theme.error : theme.textMuted}
+                  color={statusType === 'error' ? theme.error : theme.textMuted}
                 />
                 <Text
                   style={[
                     styles.statusMessageText,
-                    Object.keys(errors).length > 0 && styles.statusMessageTextError,
+                    statusType === 'error' && styles.statusMessageTextError,
                   ]}
                 >
-                  {statusMessage}
+                  {statusMessage || configurationMessage}
                 </Text>
               </View>
             ) : null}
@@ -648,6 +681,9 @@ const styles = StyleSheet.create({
   },
   submitButtonPressed: {
     backgroundColor: theme.accentPressed,
+  },
+  submitButtonDisabled: {
+    opacity: 0.7,
     transform: [{ scale: 0.99 }],
   },
   submitButtonText: {

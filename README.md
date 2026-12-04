@@ -29,3 +29,11 @@ The final functional guide and APK link will be added when those milestones are 
 - Keyboard-aware layout, drag-to-dismiss scrolling, and a keyboard dismiss action
 
 Authentication is not connected yet. Supabase setup is planned for a later milestone.
+
+## Supabase authentication
+
+- Supabase sign-up, login, and logout now work. Login sessions are saved securely, and logout does not delete the account.
+- Logged-in users see an activity page with cards for steps and calories. The cards show zero because tracking is not built yet.
+- `.env.example` shows how to add the Supabase URL and public key. Email confirmation is off.
+- Login errors were improved. The Android export and phone preview were checked.
+- Real tracking, saved activity data, a phone fitness feature, the guide, and an APK are still to do.
