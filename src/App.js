@@ -126,7 +126,11 @@ export default function App() {
           <ActivityIndicator color={theme.accent} size="large" />
         </View>
       ) : session ? (
-        <ActivityScreen email={session.user.email} onSignOut={handleSignOut} />
+        <ActivityScreen
+          email={session.user.email}
+          userId={session.user.id}
+          onSignOut={handleSignOut}
+        />
       ) : (
         <AuthScreen
           configurationMessage={

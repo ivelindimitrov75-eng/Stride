@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -13,18 +13,27 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 
 import { theme } from '../constants/theme';
-import MetricDetailScreen from './MetricDetailScreen';
-import StepsScreen from './StepsScreen';
+import { DEFAULT_EXERCISES, loadActivityData, saveActivityData } from '../lib/activityStorage';
+import MetricTrackerScreen from './MetricTrackerScreen';
 
 const metrics = [
-  { label: 'Steps walked', unit: 'steps', icon: 'walk-outline', key: 'steps' },
-  { label: 'Eating calories', unit: 'kcal', icon: 'nutrition-outline', key: 'eating' },
-  { label: 'Workout calories', unit: 'kcal', icon: 'barbell-outline', key: 'workout' },
+  { label: 'Steps walked', unit: 'steps', icon: 'walk-outline', key: 'steps', eyebrow: 'STEP TRACKER' },
+  { label: 'Eating calories', unit: 'kcal', icon: 'nutrition-outline', key: 'eating', eyebrow: 'FOOD TRACKER' },
+  { label: 'Workout calories', unit: 'kcal', icon: 'barbell-outline', key: 'workout', eyebrow: 'WORKOUT TRACKER' },
 ];
+const totalMetric = {
+  label: 'Total calories burned',
+  unit: 'kcal',
+  icon: 'flame-outline',
+  key: 'total',
+  eyebrow: 'CALORIES BURNED',
+};
 
-const calculateCalories = (steps) => Math.round((steps * 40) / 1000);
+const dateKey = (date) => (
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+);
 
-function MetricCard({ metric, value, note, onPress, wide = false }) {
+function MetricCard({ metric, value, note, onPress, disabled = false, wide = false }) {
   const scale = useState(() => new Animated.Value(1))[0];
 
   const animatePress = (toValue) => {
@@ -41,14 +50,15 @@ function MetricCard({ metric, value, note, onPress, wide = false }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${metric.label}`}
+        disabled={disabled}
         onPress={onPress}
         onPressIn={() => animatePress(0.97)}
         onPressOut={() => animatePress(1)}
-        style={[styles.metricCard, wide && styles.totalCard]}
+        style={[styles.metricCard, wide && styles.totalCard, disabled && styles.disabledCard]}
       >
         <View style={styles.metricTop}>
           <Ionicons name={metric.icon} size={21} color={theme.accent} />
-          {wide ? <Text style={styles.totalBadge}>ALL ACTIVITY</Text> : null}
+          {wide ? <Text style={styles.totalBadge}>TODAY</Text> : null}
         </View>
         <View style={styles.metricValueRow}>
           <Text style={[styles.metricValue, wide && styles.totalValue]}>{value}</Text>
@@ -61,11 +71,59 @@ function MetricCard({ metric, value, note, onPress, wide = false }) {
   );
 }
 
-export default function ActivityScreen({ email, onSignOut }) {
+export default function ActivityScreen({ email, userId, onSignOut }) {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [storageError, setStorageError] = useState('');
   const [activeMetric, setActiveMetric] = useState(null);
-  const [stepEntries, setStepEntries] = useState({});
+  const [activityData, setActivityData] = useState({ entries: [], exercises: DEFAULT_EXERCISES });
+  const [loadedUserId, setLoadedUserId] = useState(null);
+  const [canPersist, setCanPersist] = useState(false);
+  const saveQueue = useRef(Promise.resolve());
+
+  useEffect(() => {
+    let isMounted = true;
+    setLoadedUserId(null);
+    setCanPersist(false);
+    setStorageError('');
+
+    loadActivityData(userId)
+      .then((data) => {
+        if (isMounted) {
+          setActivityData(data);
+          setCanPersist(true);
+          setLoadedUserId(userId);
+        }
+      })
+      .catch((error) => {
+        if (isMounted) {
+          setActivityData({ entries: [], exercises: DEFAULT_EXERCISES });
+          setStorageError(error.message || 'Could not load saved activity data.');
+          setLoadedUserId(userId);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!canPersist || loadedUserId !== userId) {
+      return;
+    }
+
+    const snapshot = {
+      entries: activityData.entries,
+      exercises: activityData.exercises,
+    };
+    saveQueue.current = saveQueue.current
+      .then(() => saveActivityData(userId, snapshot))
+      .then(() => setStorageError(''))
+      .catch((error) => {
+        setStorageError(error.message || 'Your activity changes could not be saved.');
+      });
+  }, [activityData, canPersist, loadedUserId, userId]);
 
   const signOut = async () => {
     setIsSigningOut(true);
@@ -84,45 +142,90 @@ export default function ActivityScreen({ email, onSignOut }) {
     setActiveMetric(metric);
   };
 
-  const stepTotal = Object.values(stepEntries).reduce((total, entry) => total + entry, 0);
-  const calorieTotal = calculateCalories(stepTotal);
+  const today = useMemo(() => dateKey(new Date()), []);
+  const todayEntries = activityData.entries.filter((entry) => entry.date === today);
+  const todaySteps = todayEntries
+    .filter((entry) => entry.type === 'steps')
+    .reduce((total, entry) => total + entry.amount, 0);
+  const todayEating = todayEntries
+    .filter((entry) => entry.type === 'eating')
+    .reduce((total, entry) => total + entry.amount, 0);
+  const todayWorkout = todayEntries
+    .filter((entry) => entry.type === 'workout')
+    .reduce((total, entry) => total + entry.amount, 0);
+  const todayBurned = Math.round((todaySteps * 40) / 1000) + todayWorkout;
+  const values = {
+    steps: todaySteps,
+    eating: todayEating,
+    workout: todayWorkout,
+  };
+
+  const saveEntry = (entry) => {
+    setActivityData((current) => ({
+      ...current,
+      entries: entry.type === 'steps'
+        ? [
+            entry,
+            ...current.entries.filter(
+              (existing) => !(existing.type === 'steps' && existing.date === entry.date),
+            ),
+          ]
+        : [entry, ...current.entries],
+    }));
+  };
+
+  const updateEntry = (entry) => {
+    setActivityData((current) => ({
+      ...current,
+      entries: current.entries.map((existing) => (
+        existing.id === entry.id ? entry : existing
+      )),
+    }));
+  };
+
+  const deleteEntry = (entryId) => {
+    setActivityData((current) => ({
+      ...current,
+      entries: current.entries.filter((entry) => entry.id !== entryId),
+    }));
+  };
+
+  const addExercise = (exercise) => {
+    setActivityData((current) => ({
+      ...current,
+      exercises: [...current.exercises, exercise],
+    }));
+  };
+
+  const removeExercise = (exercise) => {
+    setActivityData((current) => ({
+      ...current,
+      exercises: current.exercises.filter((item) => item !== exercise),
+    }));
+  };
 
   if (activeMetric) {
-    const onBack = () => setActiveMetric(null);
-    if (activeMetric.key === 'steps') {
-      return (
-        <StepsScreen
-          entries={stepEntries}
-          onBack={onBack}
-          onSave={(periodKey, steps) => {
-            setStepEntries((currentEntries) => ({ ...currentEntries, [periodKey]: steps }));
-          }}
-        />
-      );
-    }
-
-    if (activeMetric.key === 'total') {
-      return (
-        <MetricDetailScreen
-          title={activeMetric.label}
-          icon={activeMetric.icon}
-          value={calorieTotal}
-          unit="kcal"
-          note="Estimated calories from your saved step entries."
-          onBack={onBack}
-        />
-      );
-    }
-
     return (
-      <MetricDetailScreen
-        title={activeMetric.label}
-        icon={activeMetric.icon}
-        value="0"
-        unit="kcal"
-        note="No data yet"
-        onBack={onBack}
+      <MetricTrackerScreen
+        metric={activeMetric}
+        entries={activityData.entries}
+        exercises={activityData.exercises}
+        onBack={() => setActiveMetric(null)}
+        onSaveEntry={saveEntry}
+        onUpdateEntry={updateEntry}
+        onDeleteEntry={deleteEntry}
+        onAddExercise={addExercise}
+        onRemoveExercise={removeExercise}
+        storageError={storageError}
       />
+    );
+  }
+
+  if (loadedUserId !== userId) {
+    return (
+      <SafeAreaView style={styles.loading}>
+        <ActivityIndicator color={theme.accent} size="large" />
+      </SafeAreaView>
     );
   }
 
@@ -150,37 +253,40 @@ export default function ActivityScreen({ email, onSignOut }) {
         </View>
 
         <Text style={styles.accountText}>{email}</Text>
-        <Text style={styles.intro}>Choose a metric to view or add activity.</Text>
+        <Text style={styles.intro}>Today’s activity · tap any metric to add or review entries.</Text>
+
+        {storageError ? (
+          <Text accessibilityRole="alert" style={styles.errorMessage}>{storageError}</Text>
+        ) : null}
+        {errorMessage ? (
+          <Text accessibilityRole="alert" style={styles.errorMessage}>{errorMessage}</Text>
+        ) : null}
 
         <View style={styles.metrics}>
-          {metrics.map((metric) => {
-            const value = metric.key === 'steps' ? stepTotal.toLocaleString() : '0';
-            const note = metric.key === 'steps' && stepTotal ? 'Saved step entries' : 'No data yet';
-            return (
-              <MetricCard
-                key={metric.key}
-                metric={metric}
-                value={value}
-                note={note}
-                onPress={() => openMetric(metric)}
-              />
-            );
-          })}
+          {metrics.map((metric) => (
+            <MetricCard
+              key={metric.key}
+              metric={metric}
+              value={values[metric.key].toLocaleString()}
+              note={metric.key === 'steps'
+                ? 'Steps saved today'
+                : metric.key === 'eating'
+                  ? 'Calories consumed today'
+                  : 'Calories burned today'}
+              onPress={() => openMetric(metric)}
+              disabled={!canPersist}
+            />
+          ))}
         </View>
 
         <MetricCard
-          metric={{ label: 'Total calories burned', unit: 'kcal', icon: 'flame-outline', key: 'total' }}
-          value={calorieTotal.toLocaleString()}
-          note={stepTotal ? 'Estimated from steps walked' : 'Add steps to see an estimate'}
-          onPress={() => openMetric({ label: 'Total calories burned', icon: 'flame-outline', key: 'total' })}
+          metric={totalMetric}
+          value={todayBurned.toLocaleString()}
+          note="Steps estimate + workout entries"
+          onPress={() => openMetric(totalMetric)}
+          disabled={!canPersist}
           wide
         />
-
-        {errorMessage ? (
-          <Text accessibilityRole="alert" style={styles.errorMessage}>
-            {errorMessage}
-          </Text>
-        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -189,6 +295,12 @@ export default function ActivityScreen({ email, onSignOut }) {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    backgroundColor: theme.background,
+  },
+  loading: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: theme.background,
   },
   content: {
@@ -261,6 +373,9 @@ const styles = StyleSheet.create({
     backgroundColor: theme.surfaceRaised,
     borderColor: theme.accent,
   },
+  disabledCard: {
+    opacity: 0.55,
+  },
   metricTop: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -304,6 +419,7 @@ const styles = StyleSheet.create({
   errorMessage: {
     color: theme.error,
     fontSize: 13,
-    marginTop: 18,
+    lineHeight: 19,
+    marginBottom: 12,
   },
 });

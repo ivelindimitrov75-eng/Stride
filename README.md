@@ -16,7 +16,7 @@ Use the Expo Go app to open the project on an Android or iOS device. The Android
 - [x] Login and registration page
 - [x] Supabase authentication and protected app routes
 - [x] Basic activity page and step entry
-- [ ] Fitness screens, remote data, and CRUD flows
+- [x] Fitness screens, saved activity history, and CRUD flows
 - [ ] Native fitness feature and final functional guide
 - [ ] Android APK and release checks
 
@@ -34,18 +34,19 @@ Authentication uses Supabase. Add your Supabase URL and public key as shown in `
 ## Supabase authentication
 
 - Supabase sign-up, login, and logout now work. Login sessions are saved securely, and logout does not delete the account.
-- Logged-in users see an activity page with animated, haptic-enabled metric cards. The steps page records step counts by day, week, or month in a year calendar and estimates calories burned at 40 kcal per 1,000 steps. These entries are kept in app memory for now and reset when the app restarts.
-- Eating and workout calorie cards remain unchanged placeholders; total calories burned is based on saved step entries.
+- Logged-in users see an activity page with animated, haptic-enabled metric cards. Steps, meals, and workout entries are saved locally per account and remain available after restarting the app.
+- Each tracker provides day, week, and month history. Step counts can be edited or deleted; calories burned from steps are estimated at 40 kcal per 1,000 steps.
+- Meal and workout calorie entries can be added, edited, and deleted. The workout tracker includes common gym exercises and lets users customize its exercise list.
+- Total calories burned is calculated from estimated step calories plus logged workout calories. Edit or delete the underlying steps and workout records to update the total.
 - `.env.example` shows how to add the Supabase URL and public key. Email confirmation is off.
 - Login errors were improved. The Android export and phone preview were checked.
 - Real tracking, saved activity data, a phone fitness feature, the guide, and an APK are still to do.
 
-## New activity features
+## Activity tracking
 
-- The activity page has four boxes: Steps walked, Eating calories, Workout calories, and Total calories burned.
-- Opening any box plays a short animation and gives haptic feedback. Each box opens its own page.
-- The Total calories burned box is wide and sits below the other boxes.
-- On the Steps page, choose a year, month, day, or week in the calendar and enter the number of steps walked for that period.
-- The app estimates calories burned at about 40 kcal for every 1,000 steps. Total calories burned is calculated from the step entries.
-- Step entries are kept in app memory for now, so they reset when the app restarts.
-- Eating and workout calories are still placeholders and have not been changed.
+- The activity page shows today's steps, eating calories, workout calories, and total calories burned.
+- Open a tracker to add and review daily entries, or select a week or month to see totals and daily history.
+- Step entries are saved once per day; food and workout trackers support multiple entries per day. Entries can be edited or deleted.
+- The workout exercise list starts with common gym and cardio activities. Add custom exercises or remove options you do not use.
+- Activity data and exercise-list changes persist on this device and are separated by signed-in account; they are not synced to a remote database.
+- Total calories burned is calculated from the step estimate and workout logs, so it is updated by editing or deleting those source entries.
