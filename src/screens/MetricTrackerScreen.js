@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Animated,
   Pressable,
   ScrollView,
@@ -139,6 +140,7 @@ export default function MetricTrackerScreen({
   onSaveEntry,
   onUpdateEntry,
   onDeleteEntry,
+  onDeleteEntries,
   onAddExercise,
   onRemoveExercise,
   storageError,
@@ -237,6 +239,25 @@ export default function MetricTrackerScreen({
     setNameText('');
     setAmountText(metric.key === 'steps' && stepEntry ? String(stepEntry.amount) : '');
     setErrorMessage('');
+  };
+
+  const confirmDeletePeriod = () => {
+    if (periodEntries.length === 0) {
+      return;
+    }
+
+    Alert.alert(
+      `Delete ${metric.label.toLowerCase()} entries?`,
+      `This removes all ${periodEntries.length} entries in ${period.label}. This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete all',
+          style: 'destructive',
+          onPress: () => onDeleteEntries(periodEntries.map((entry) => entry.id)),
+        },
+      ],
+    );
   };
 
   const saveEntry = () => {
@@ -617,7 +638,7 @@ export default function MetricTrackerScreen({
                 <Pressable
                   key={date}
                   accessibilityRole="button"
-                  accessibilityLabel={`Open ${date}`}
+                  accessibilityLabel={`View and edit entries for ${date}`}
                   onPress={() => {
                     const dateValue = dateFromKey(date);
                     setYear(dateValue.getFullYear());
@@ -645,7 +666,23 @@ export default function MetricTrackerScreen({
                   <Ionicons name="chevron-forward" size={17} color={theme.textMuted} />
                 </Pressable>
               ))}
-              <Text style={styles.historyHint}>Select a day to view, edit, or add entries.</Text>
+              <Text style={styles.historyHint}>
+                {isTotal
+                  ? 'Total burned is calculated. Edit or remove its source entries in the Steps or Workout tracker.'
+                  : 'Select a date to edit its entries or add more for that day.'}
+              </Text>
+              {!isTotal && periodEntries.length > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={confirmDeletePeriod}
+                  style={styles.deletePeriodButton}
+                >
+                  <Ionicons name="trash-outline" size={17} color={theme.error} />
+                  <Text style={styles.deletePeriodText}>
+                    Delete all entries in this {scope}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           )}
         </ScrollView>
@@ -1040,5 +1077,21 @@ const styles = StyleSheet.create({
     color: theme.textMuted,
     fontSize: 11,
     marginTop: 12,
+  },
+  deletePeriodButton: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: theme.error,
+    marginTop: 14,
+  },
+  deletePeriodText: {
+    color: theme.error,
+    fontSize: 12,
+    fontWeight: '800',
   },
 });

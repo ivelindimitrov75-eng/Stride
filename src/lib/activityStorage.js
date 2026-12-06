@@ -21,7 +21,12 @@ const ACTIVITY_TYPES = ['steps', 'eating', 'workout'];
 export async function loadActivityData(userId) {
   const storedValue = await AsyncStorage.getItem(`${STORAGE_PREFIX}${userId}`);
   if (storedValue === null) {
-    return { entries: [], exercises: DEFAULT_EXERCISES };
+    return {
+      entries: [],
+      exercises: DEFAULT_EXERCISES,
+      weights: [],
+      weightGoal: null,
+    };
   }
 
   let data;
@@ -40,13 +45,27 @@ export async function loadActivityData(userId) {
     entry.amount >= 0 &&
     (entry.type === 'steps' || typeof entry.name === 'string')
   );
+  const weights = data && data.weights !== undefined ? data.weights : [];
+  const weightGoal = data && data.weightGoal !== undefined ? data.weightGoal : null;
+  const validWeight = (weight) => (
+    weight &&
+    typeof weight.id === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(weight.date) &&
+    typeof weight.amount === 'number' &&
+    Number.isFinite(weight.amount) &&
+    weight.amount >= 1 &&
+    weight.amount <= 500
+  );
 
   if (
     !data ||
     !Array.isArray(data.entries) ||
     !data.entries.every(validEntry) ||
     !Array.isArray(data.exercises) ||
-    !data.exercises.every((exercise) => typeof exercise === 'string')
+    !data.exercises.every((exercise) => typeof exercise === 'string') ||
+    !Array.isArray(weights) ||
+    !weights.every(validWeight) ||
+    ![null, 'gain', 'lose'].includes(weightGoal)
   ) {
     throw new Error('Your saved activity data has an unexpected format. It has not been overwritten.');
   }
@@ -54,6 +73,8 @@ export async function loadActivityData(userId) {
   return {
     ...data,
     exercises: data.exercises.filter((exercise) => exercise.toLowerCase() !== 'walking'),
+    weights,
+    weightGoal,
   };
 }
 

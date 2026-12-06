@@ -14,7 +14,9 @@ import * as Haptics from 'expo-haptics';
 
 import { theme } from '../constants/theme';
 import { DEFAULT_EXERCISES, loadActivityData, saveActivityData } from '../lib/activityStorage';
+import CalorieBalanceCard from '../components/CalorieBalanceCard';
 import MetricTrackerScreen from './MetricTrackerScreen';
+import WeightTrackerScreen from './WeightTrackerScreen';
 
 const metrics = [
   { label: 'Steps walked', unit: 'steps', icon: 'walk-outline', key: 'steps', eyebrow: 'STEP TRACKER' },
@@ -28,12 +30,35 @@ const totalMetric = {
   key: 'total',
   eyebrow: 'CALORIES BURNED',
 };
+const summaryPeriods = [
+  { key: 'day', label: 'Today', note: 'today' },
+  { key: 'week', label: 'This week', note: 'this week' },
+  { key: 'month', label: 'This month', note: 'this month' },
+];
 
 const dateKey = (date) => (
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 );
 
-function MetricCard({ metric, value, note, onPress, disabled = false, wide = false }) {
+function getDateRange(period, date) {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  if (period === 'week') {
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  } else if (period === 'month') {
+    start.setDate(1);
+  }
+  const end = new Date(start);
+  if (period === 'month') {
+    end.setMonth(end.getMonth() + 1);
+  } else if (period === 'week') {
+    end.setDate(end.getDate() + 7);
+  } else {
+    end.setDate(end.getDate() + 1);
+  }
+  return { start: dateKey(start), end: dateKey(end) };
+}
+
+function MetricCard({ metric, value, note, onPress, disabled = false, wide = false, badge }) {
   const scale = useState(() => new Animated.Value(1))[0];
 
   const animatePress = (toValue) => {
@@ -58,7 +83,7 @@ function MetricCard({ metric, value, note, onPress, disabled = false, wide = fal
       >
         <View style={styles.metricTop}>
           <Ionicons name={metric.icon} size={21} color={theme.accent} />
-          {wide ? <Text style={styles.totalBadge}>TODAY</Text> : null}
+          {wide ? <Text style={styles.totalBadge}>{badge}</Text> : null}
         </View>
         <View style={styles.metricValueRow}>
           <Text style={[styles.metricValue, wide && styles.totalValue]}>{value}</Text>
@@ -76,7 +101,14 @@ export default function ActivityScreen({ email, userId, onSignOut }) {
   const [errorMessage, setErrorMessage] = useState('');
   const [storageError, setStorageError] = useState('');
   const [activeMetric, setActiveMetric] = useState(null);
-  const [activityData, setActivityData] = useState({ entries: [], exercises: DEFAULT_EXERCISES });
+  const [isWeightTrackerOpen, setIsWeightTrackerOpen] = useState(false);
+  const [selectedPeriod, setSelectedPeriod] = useState('day');
+  const [activityData, setActivityData] = useState({
+    entries: [],
+    exercises: DEFAULT_EXERCISES,
+    weights: [],
+    weightGoal: null,
+  });
   const [loadedUserId, setLoadedUserId] = useState(null);
   const [canPersist, setCanPersist] = useState(false);
   const saveQueue = useRef(Promise.resolve());
@@ -97,7 +129,12 @@ export default function ActivityScreen({ email, userId, onSignOut }) {
       })
       .catch((error) => {
         if (isMounted) {
-          setActivityData({ entries: [], exercises: DEFAULT_EXERCISES });
+          setActivityData({
+            entries: [],
+            exercises: DEFAULT_EXERCISES,
+            weights: [],
+            weightGoal: null,
+          });
           setStorageError(error.message || 'Could not load saved activity data.');
           setLoadedUserId(userId);
         }
@@ -116,6 +153,8 @@ export default function ActivityScreen({ email, userId, onSignOut }) {
     const snapshot = {
       entries: activityData.entries,
       exercises: activityData.exercises,
+      weights: activityData.weights,
+      weightGoal: activityData.weightGoal,
     };
     saveQueue.current = saveQueue.current
       .then(() => saveActivityData(userId, snapshot))
@@ -142,22 +181,48 @@ export default function ActivityScreen({ email, userId, onSignOut }) {
     setActiveMetric(metric);
   };
 
-  const today = useMemo(() => dateKey(new Date()), []);
-  const todayEntries = activityData.entries.filter((entry) => entry.date === today);
-  const todaySteps = todayEntries
-    .filter((entry) => entry.type === 'steps')
-    .reduce((total, entry) => total + entry.amount, 0);
-  const todayEating = todayEntries
-    .filter((entry) => entry.type === 'eating')
-    .reduce((total, entry) => total + entry.amount, 0);
-  const todayWorkout = todayEntries
-    .filter((entry) => entry.type === 'workout')
-    .reduce((total, entry) => total + entry.amount, 0);
-  const todayBurned = Math.round((todaySteps * 40) / 1000) + todayWorkout;
-  const values = {
-    steps: todaySteps,
-    eating: todayEating,
-    workout: todayWorkout,
+  const dateRange = getDateRange(selectedPeriod, new Date());
+  const periodSummary = useMemo(() => {
+    const periodEntries = activityData.entries.filter(
+      (entry) => entry.date >= dateRange.start && entry.date < dateRange.end,
+    );
+    const stepsPerDay = {};
+    const totals = {
+      steps: 0,
+      eating: 0,
+      workout: 0,
+      mealEntries: 0,
+      activityEntries: 0,
+    };
+
+    periodEntries.forEach((entry) => {
+      if (entry.type === 'steps') {
+        totals.steps += entry.amount;
+        stepsPerDay[entry.date] = (stepsPerDay[entry.date] || 0) + entry.amount;
+        totals.activityEntries += 1;
+      } else if (entry.type === 'eating') {
+        totals.eating += entry.amount;
+        totals.mealEntries += 1;
+      } else {
+        totals.workout += entry.amount;
+        totals.activityEntries += 1;
+      }
+    });
+
+    const stepCalories = Object.values(stepsPerDay)
+      .reduce((total, steps) => total + Math.round((steps * 40) / 1000), 0);
+    return {
+      ...totals,
+      burned: stepCalories + totals.workout,
+    };
+  }, [activityData.entries, dateRange.start, dateRange.end]);
+  const periodDescription = summaryPeriods.find((period) => period.key === selectedPeriod);
+  const selectSummaryPeriod = (periodKey) => {
+    if (periodKey === selectedPeriod) {
+      return;
+    }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    setSelectedPeriod(periodKey);
   };
 
   const saveEntry = (entry) => {
@@ -190,6 +255,45 @@ export default function ActivityScreen({ email, userId, onSignOut }) {
     }));
   };
 
+  const deleteEntries = (entryIds) => {
+    const idsToDelete = new Set(entryIds);
+    setActivityData((current) => ({
+      ...current,
+      entries: current.entries.filter((entry) => !idsToDelete.has(entry.id)),
+    }));
+  };
+
+  const saveWeight = (weight) => {
+    setActivityData((current) => ({
+      ...current,
+      weights: [
+        weight,
+        ...current.weights.filter(
+          (existing) => existing.id !== weight.id && existing.date !== weight.date,
+        ),
+      ],
+    }));
+  };
+
+  const deleteWeight = (weightId) => {
+    setActivityData((current) => ({
+      ...current,
+      weights: current.weights.filter((weight) => weight.id !== weightId),
+    }));
+  };
+
+  const deleteWeights = (weightIds) => {
+    const idsToDelete = new Set(weightIds);
+    setActivityData((current) => ({
+      ...current,
+      weights: current.weights.filter((weight) => !idsToDelete.has(weight.id)),
+    }));
+  };
+
+  const changeWeightGoal = (weightGoal) => {
+    setActivityData((current) => ({ ...current, weightGoal }));
+  };
+
   const addExercise = (exercise) => {
     setActivityData((current) => ({
       ...current,
@@ -204,6 +308,22 @@ export default function ActivityScreen({ email, userId, onSignOut }) {
     }));
   };
 
+  if (isWeightTrackerOpen) {
+    return (
+      <WeightTrackerScreen
+        initialScope={selectedPeriod}
+        weightGoal={activityData.weightGoal}
+        weights={activityData.weights}
+        onBack={() => setIsWeightTrackerOpen(false)}
+        onSaveWeight={saveWeight}
+        onDeleteWeight={deleteWeight}
+        onDeleteWeights={deleteWeights}
+        storageError={storageError}
+        disabled={!canPersist}
+      />
+    );
+  }
+
   if (activeMetric) {
     return (
       <MetricTrackerScreen
@@ -214,6 +334,7 @@ export default function ActivityScreen({ email, userId, onSignOut }) {
         onSaveEntry={saveEntry}
         onUpdateEntry={updateEntry}
         onDeleteEntry={deleteEntry}
+        onDeleteEntries={deleteEntries}
         onAddExercise={addExercise}
         onRemoveExercise={removeExercise}
         storageError={storageError}
@@ -253,7 +374,7 @@ export default function ActivityScreen({ email, userId, onSignOut }) {
         </View>
 
         <Text style={styles.accountText}>{email}</Text>
-        <Text style={styles.intro}>Today’s activity · tap any metric to add or review entries.</Text>
+        <Text style={styles.intro}>Choose a period to see your recorded activity totals.</Text>
 
         {storageError ? (
           <Text accessibilityRole="alert" style={styles.errorMessage}>{storageError}</Text>
@@ -262,17 +383,41 @@ export default function ActivityScreen({ email, userId, onSignOut }) {
           <Text accessibilityRole="alert" style={styles.errorMessage}>{errorMessage}</Text>
         ) : null}
 
+        <View accessibilityRole="tablist" style={styles.periodSelector}>
+          {summaryPeriods.map((period) => (
+            <Pressable
+              key={period.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: selectedPeriod === period.key }}
+              onPress={() => selectSummaryPeriod(period.key)}
+              style={[
+                styles.periodButton,
+                selectedPeriod === period.key && styles.periodButtonSelected,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.periodButtonText,
+                  selectedPeriod === period.key && styles.periodButtonTextSelected,
+                ]}
+              >
+                {period.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
         <View style={styles.metrics}>
           {metrics.map((metric) => (
             <MetricCard
               key={metric.key}
               metric={metric}
-              value={values[metric.key].toLocaleString()}
+              value={periodSummary[metric.key].toLocaleString()}
               note={metric.key === 'steps'
-                ? 'Steps saved today'
+                ? `Steps saved ${periodDescription.note}`
                 : metric.key === 'eating'
-                  ? 'Calories consumed today'
-                  : 'Calories burned today'}
+                  ? `Calories consumed ${periodDescription.note}`
+                  : `Calories burned ${periodDescription.note}`}
               onPress={() => openMetric(metric)}
               disabled={!canPersist}
             />
@@ -281,11 +426,26 @@ export default function ActivityScreen({ email, userId, onSignOut }) {
 
         <MetricCard
           metric={totalMetric}
-          value={todayBurned.toLocaleString()}
-          note="Steps estimate + workout entries"
+          value={periodSummary.burned.toLocaleString()}
+          note={`From steps + workouts ${periodDescription.note}`}
           onPress={() => openMetric(totalMetric)}
           disabled={!canPersist}
           wide
+          badge={periodDescription.label.toUpperCase()}
+        />
+
+        <CalorieBalanceCard
+          periodLabel={periodDescription.label}
+          consumedCalories={periodSummary.eating}
+          burnedCalories={periodSummary.burned}
+          hasBalanceData={periodSummary.mealEntries > 0 && periodSummary.activityEntries > 0}
+          weightGoal={activityData.weightGoal}
+          weights={activityData.weights}
+          weightRangeStart={dateRange.start}
+          weightRangeEnd={dateRange.end}
+          disabled={!canPersist}
+          onGoalChange={changeWeightGoal}
+          onOpenWeightTracker={() => setIsWeightTrackerOpen(true)}
         />
       </ScrollView>
     </SafeAreaView>
@@ -345,6 +505,34 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     marginTop: 28,
     marginBottom: 18,
+  },
+  periodSelector: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  periodButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    paddingHorizontal: 8,
+    borderRadius: 13,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  periodButtonSelected: {
+    backgroundColor: theme.accent,
+    borderColor: theme.accent,
+  },
+  periodButtonText: {
+    color: theme.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  periodButtonTextSelected: {
+    color: theme.background,
   },
   metrics: {
     flexDirection: 'row',

@@ -44,9 +44,12 @@ Authentication uses Supabase. Add your Supabase URL and public key as shown in `
 
 ## Activity tracking
 
-- The activity page shows today's steps, eating calories, workout calories, and total calories burned.
+- The activity page can show steps, eating calories, workout calories, and total calories burned for today, this week, or this month.
+- A calorie-balance card compares logged food calories with recorded activity calories and gives a strong haptic cue when changing periods. Activity burn excludes resting calories, so this comparison alone does not predict weight change.
+- Choose a weight-gain or weight-loss goal and save weigh-ins in kilograms. Open the weight tracker to browse day/week/month periods, add or update a weigh-in for a selected date, delete individual entries, or delete all entries in a period. Trends follow the selected period; a trend against the goal is shown in red with a warning haptic.
 - Open a tracker to add and review daily entries, or select a week or month to see totals and daily history.
 - Step entries are saved once per day; food and workout trackers support multiple entries per day. Entries can be edited or deleted.
+- In week and month history, open a day to edit its entries or delete all entries for that period after confirmation.
 - The workout exercise list starts with common gym and cardio activities. Add custom exercises or remove options you do not use.
-- Activity data and exercise-list changes persist on this device and are separated by signed-in account; they are not synced to a remote database.
+- Activity data, exercise-list changes, weight goals, and weigh-ins persist on this device and are separated by signed-in account; they are not synced to a remote database.
 - Total calories burned is calculated from the step estimate and workout logs, so it is updated by editing or deleting those source entries.
